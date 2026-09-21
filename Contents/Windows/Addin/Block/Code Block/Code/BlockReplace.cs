@@ -9,90 +9,117 @@ using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 using CADAddin.Common;
-
-// ALIAS tránh xung đột Font
 using WinFont = System.Drawing.Font;
 
 namespace CADAddin.Block
 {
+    /// <summary>
+    /// BLREPLACE – Thay các block ĐÍCH thành block NGUỒN (mẫu).
+    ///
+    /// Logic:
+    ///   • Block NGUỒN  = block mẫu. Không bị thay thế. Chỉ có thể xóa instance mẫu.
+    ///   • Block ĐÍCH   = các block sẽ bị thay thành định nghĩa của block nguồn.
+    ///
+    /// Chức năng giữ nguyên:
+    ///   1. Đổi theo list đã chọn (chỉ các instance pick / quét)
+    ///   2. Đổi TẤT CẢ block cùng tên với các block đích đã chọn
+    ///   3. Chọn 1 block đích từ list (combo) nếu không pick nhiều
+    ///   4. Giữ attribute, đổi layer, xóa nguồn…
+    /// </summary>
     public class BlockReplace
     {
         // Nhớ cấu hình
         private static string _lastTargetBlock = null;
-        private static bool _lastDeleteSample = false;
+        private static bool _lastDeleteSource = false;
         private static bool _lastPreserveAttr = true;
-        private static bool _lastAllSameName = true;
+        private static bool _lastAllSameName = true;       // chức năng cũ: all cùng tên
         private static bool _lastChangeLayer = false;
         private static string _lastLayerName = null;
-        private static bool _lastKeepTargetLayer = false;
+        private static bool _lastKeepSourceLayer = true;
 
         [CommandMethod("BLREPLACE")]
         public void Replace()
         {
             var doc = AcApp.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
-
             var ed = doc.Editor;
             var db = doc.Database;
 
-            Utils.Print("Lệnh BLREPLACE - Thay thế block.");
+            Utils.Print("Lệnh BLREPLACE – Thay block ĐÍCH thành block NGUỒN (mẫu).");
 
             // ═══════════════════════════════════════════════════════
-            //  Bước 1: Pick block NGUỒN
+            //  Bước 1: Pick BLOCK NGUỒN (mẫu – không bị thay)
             // ═══════════════════════════════════════════════════════
-            var peo = new PromptEntityOptions("\nChọn block cần thay thế (block sẽ bị thay thế): ");
-            peo.SetRejectMessage("\nĐối tượng được chọn không phải block.");
-            peo.AddAllowedClass(typeof(BlockReference), false);
-            var per = ed.GetEntity(peo);
-            if (per.Status != PromptStatus.OK) return;
+            ObjectId sourceId = ObjectId.Null;
+            string sourceBlockName = null;
+            string sourceLayer = null;
 
-            ObjectId sampleId = per.ObjectId;
-            string sourceBlockName;
+            if (!PickSourceBlock(ed, db, out sourceId, out sourceBlockName, out sourceLayer))
+                return;
 
-            using (var tr = db.TransactionManager.StartTransaction())
+            Utils.Print($"🔹 Block NGUỒN (mẫu): {sourceBlockName}  |  Layer: {sourceLayer}");
+
+            // ═══════════════════════════════════════════════════════
+            //  Bước 2: Chọn BLOCK ĐÍCH
+            //           - Pick / quét nhiều instance
+            //           - Hoặc bỏ qua → chọn từ list trên form
+            // ═══════════════════════════════════════════════════════
+            var pickedTargetIds = new List<ObjectId>();
+            var pickedTargetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pickedTargetInfo = new List<(ObjectId Id, string Name, string Layer)>();
+
+            Utils.Print("\n→ Chọn các block ĐÍCH (pick / quét). Enter để bỏ qua hoặc kết thúc:");
+            Utils.Print("   (Có thể Enter ngay để chọn từ danh sách trên form)\n");
+
+            var filter = new SelectionFilter(new[]
             {
-                var br = (BlockReference)tr.GetObject(sampleId, OpenMode.ForRead);
-                sourceBlockName = br.Name;
-                tr.Commit();
-            }
-            Utils.Print($"🔹 Block cần thay thế: {sourceBlockName}");
+                new TypedValue((int)DxfCode.Start, "INSERT")
+            });
 
-            // ═══════════════════════════════════════════════════════
-            //  Bước 2: PICK BLOCK ĐÍCH NGAY
-            // ═══════════════════════════════════════════════════════
-            string pickedTargetName = null;
-            string pickedTargetLayer = null;
+            var pso = new PromptSelectionOptions
+            {
+                MessageForAdding = "\nChọn block đích [Enter = xong / chọn từ list]: ",
+                AllowDuplicates = false
+            };
 
-            var peoPick = new PromptEntityOptions(
-                "\nChọn block sẽ thay thế (hoặc Enter/ESC để bỏ qua, chọn từ danh sách sau): ");
-            peoPick.SetRejectMessage("\nĐối tượng được chọn không phải block.");
-            peoPick.AddAllowedClass(typeof(BlockReference), false);
-            peoPick.AllowNone = true;
-
-            var perPick = ed.GetEntity(peoPick);
-
-            if (perPick.Status == PromptStatus.OK)
+            var psr = ed.GetSelection(pso, filter);
+            if (psr.Status == PromptStatus.OK)
             {
                 using (var tr = db.TransactionManager.StartTransaction())
                 {
-                    var br = tr.GetObject(perPick.ObjectId, OpenMode.ForRead) as BlockReference;
-                    if (br != null)
+                    foreach (SelectedObject so in psr.Value)
                     {
-                        pickedTargetName = br.Name;
-                        pickedTargetLayer = br.Layer;
-                        Utils.Print($"✔ Block sẽ thay thế đã chọn: {pickedTargetName}");
-                        Utils.Print($"   • Layer gốc của block đích: {pickedTargetLayer}");
+                        if (so == null || so.ObjectId.IsNull) continue;
+                        if (pickedTargetIds.Contains(so.ObjectId)) continue;
+                        if (so.ObjectId == sourceId) continue;
+
+                        var br = tr.GetObject(so.ObjectId, OpenMode.ForRead) as BlockReference;
+                        if (br == null) continue;
+
+                        string name = GetEffectiveBlockName(tr, br);
+
+                        if (string.Equals(name, sourceBlockName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Utils.Print($"  ⚠ Bỏ qua '{name}' (trùng tên block nguồn).");
+                            continue;
+                        }
+
+                        pickedTargetIds.Add(so.ObjectId);
+                        pickedTargetNames.Add(name);
+                        pickedTargetInfo.Add((so.ObjectId, name, br.Layer));
+                        Utils.Print($"  ✔ [{pickedTargetIds.Count}] {name}  (Layer: {br.Layer})");
                     }
                     tr.Commit();
                 }
             }
+
+            if (pickedTargetIds.Count > 0)
+                Utils.Print($"→ Đã pick {pickedTargetIds.Count} block đích ({pickedTargetNames.Count} tên khác nhau).");
             else
-            {
-                Utils.Print("→ Bỏ qua Block sẽ thay thế — sẽ chọn từ form.");
-            }
+                Utils.Print("→ Chưa pick block đích. Sẽ chọn từ danh sách trên form.");
 
             // ═══════════════════════════════════════════════════════
-            //  Bước 3: Vòng lặp mở form
+            //  Bước 3: Form (giữ chức năng cũ)
             // ═══════════════════════════════════════════════════════
             var blockNames = GetAllBlockNames(db);
             if (blockNames.Count == 0)
@@ -101,45 +128,77 @@ namespace CADAddin.Block
                 return;
             }
 
+            blockNames.RemoveAll(n => string.Equals(n, sourceBlockName, StringComparison.OrdinalIgnoreCase));
+
             var layerNames = GetAllLayers(db);
 
-            string targetBlockName = pickedTargetName ?? _lastTargetBlock;
-            bool deleteSample = _lastDeleteSample;
+            string targetBlockName = pickedTargetNames.Count > 0
+                ? pickedTargetNames.First()
+                : (_lastTargetBlock ?? (blockNames.Count > 0 ? blockNames[0] : null));
+
+            bool deleteSource = _lastDeleteSource;
             bool preserveAttributes = _lastPreserveAttr;
             bool applyToAllSameName = _lastAllSameName;
             bool changeLayer = _lastChangeLayer;
             string targetLayerName = _lastLayerName;
-            bool keepTargetLayer = _lastKeepTargetLayer;
-
-            if (!string.IsNullOrEmpty(pickedTargetName) &&
-                !blockNames.Contains(pickedTargetName, StringComparer.OrdinalIgnoreCase))
-            {
-                blockNames.Add(pickedTargetName);
-                blockNames.Sort(StringComparer.OrdinalIgnoreCase);
-            }
+            bool keepSourceLayer = _lastKeepSourceLayer;
+            bool usePickedList = pickedTargetIds.Count > 0;
 
             while (true)
             {
-                bool pickTargetRequested;
+                bool requestRepickSource = false;
+                bool requestAddTargets = false;
 
                 using (var form = new BlockReplaceForm(
-                    sourceBlockName, blockNames, layerNames,
-                    targetBlockName, deleteSample,
-                    preserveAttributes, applyToAllSameName,
-                    changeLayer, targetLayerName,
-                    keepTargetLayer, !string.IsNullOrEmpty(pickedTargetLayer)))
+                    sourceBlockName,
+                    sourceLayer,
+                    blockNames,
+                    layerNames,
+                    targetBlockName,
+                    pickedTargetInfo,
+                    deleteSource,
+                    preserveAttributes,
+                    applyToAllSameName,
+                    changeLayer,
+                    targetLayerName,
+                    keepSourceLayer,
+                    usePickedList))
                 {
                     var dr = AcApp.ShowModalDialog(form);
 
-                    if (form.PickTargetRequested)
+                    // Đồng bộ list sau khi user có thể đã xóa bớt trên form
+                    void SyncFromForm()
                     {
-                        pickTargetRequested = true;
-                        deleteSample = form.DeleteSample;
+                        pickedTargetInfo = form.RemainingTargetInfo;
+                        pickedTargetIds = form.RemainingTargetIds;
+                        pickedTargetNames.Clear();
+                        foreach (var t in pickedTargetInfo)
+                            pickedTargetNames.Add(t.Name);
+                        usePickedList = form.UsePickedList && pickedTargetIds.Count > 0;
+                    }
+
+                    if (form.RepickSourceRequested)
+                    {
+                        requestRepickSource = true;
+                        SyncFromForm();
+                        deleteSource = form.DeleteSource;
                         preserveAttributes = form.PreserveAttributes;
                         applyToAllSameName = form.ApplyToAllSameName;
                         changeLayer = form.ChangeLayer;
                         targetLayerName = form.TargetLayer;
-                        keepTargetLayer = form.KeepTargetLayer;
+                        keepSourceLayer = form.KeepSourceLayer;
+                        targetBlockName = form.TargetBlock;
+                    }
+                    else if (form.AddTargetsRequested)
+                    {
+                        requestAddTargets = true;
+                        SyncFromForm();
+                        deleteSource = form.DeleteSource;
+                        preserveAttributes = form.PreserveAttributes;
+                        applyToAllSameName = form.ApplyToAllSameName;
+                        changeLayer = form.ChangeLayer;
+                        targetLayerName = form.TargetLayer;
+                        keepSourceLayer = form.KeepSourceLayer;
                         targetBlockName = form.TargetBlock;
                     }
                     else if (dr != DialogResult.OK)
@@ -149,131 +208,161 @@ namespace CADAddin.Block
                     }
                     else
                     {
-                        pickTargetRequested = false;
-                    }
-
-                    if (!pickTargetRequested)
-                    {
+                        SyncFromForm();
                         targetBlockName = form.TargetBlock;
-                        deleteSample = form.DeleteSample;
+                        deleteSource = form.DeleteSource;
                         preserveAttributes = form.PreserveAttributes;
                         applyToAllSameName = form.ApplyToAllSameName;
                         changeLayer = form.ChangeLayer;
                         targetLayerName = form.TargetLayer;
-                        keepTargetLayer = form.KeepTargetLayer;
+                        keepSourceLayer = form.KeepSourceLayer;
+                        break;
                     }
                 }
 
-                if (!pickTargetRequested)
-                    break;
-
-                // ── Pick block đích từ bản vẽ (nút trên form) ──
-                var peo2 = new PromptEntityOptions("\nChọn block sẽ thay thế: ");
-                peo2.SetRejectMessage("\nĐối tượng được chọn không phải block.");
-                peo2.AddAllowedClass(typeof(BlockReference), false);
-                var per2 = ed.GetEntity(peo2);
-
-                if (per2.Status == PromptStatus.OK)
+                if (requestRepickSource)
                 {
-                    using (var tr = db.TransactionManager.StartTransaction())
+                    ObjectId newId;
+                    string newName, newLayer;
+                    if (PickSourceBlock(ed, db, out newId, out newName, out newLayer))
                     {
-                        var br = tr.GetObject(per2.ObjectId, OpenMode.ForRead) as BlockReference;
-                        if (br != null)
+                        if (pickedTargetIds.Contains(newId))
                         {
-                            targetBlockName = br.Name;
-                            pickedTargetLayer = br.Layer;
-                            Utils.Print($"✔ Block sẽ thay thế đã chọn: {targetBlockName}");
-                            Utils.Print($"   • Layer gốc của block đích: {pickedTargetLayer}");
-
-                            if (!blockNames.Contains(targetBlockName,
-                                    StringComparer.OrdinalIgnoreCase))
-                            {
-                                blockNames.Add(targetBlockName);
-                                blockNames.Sort(StringComparer.OrdinalIgnoreCase);
-                            }
+                            int idx = pickedTargetIds.IndexOf(newId);
+                            pickedTargetIds.RemoveAt(idx);
+                            pickedTargetInfo.RemoveAt(idx);
                         }
-                        tr.Commit();
+                        pickedTargetNames.Clear();
+                        foreach (var t in pickedTargetInfo)
+                            pickedTargetNames.Add(t.Name);
+
+                        sourceId = newId;
+                        sourceBlockName = newName;
+                        sourceLayer = newLayer;
+
+                        blockNames = GetAllBlockNames(db);
+                        blockNames.RemoveAll(n => string.Equals(n, sourceBlockName, StringComparison.OrdinalIgnoreCase));
+
+                        Utils.Print($"🔹 Block NGUỒN (mới): {sourceBlockName}");
                     }
+                    continue;
+                }
+
+                if (requestAddTargets)
+                {
+                    Utils.Print("\n→ Chọn thêm block đích (Enter kết thúc):");
+                    var pso2 = new PromptSelectionOptions
+                    {
+                        MessageForAdding = $"\nChọn thêm (đã có {pickedTargetIds.Count}): ",
+                        AllowDuplicates = false
+                    };
+                    var psr2 = ed.GetSelection(pso2, filter);
+                    if (psr2.Status == PromptStatus.OK)
+                    {
+                        using (var tr = db.TransactionManager.StartTransaction())
+                        {
+                            foreach (SelectedObject so in psr2.Value)
+                            {
+                                if (so == null || so.ObjectId.IsNull) continue;
+                                if (pickedTargetIds.Contains(so.ObjectId)) continue;
+                                if (so.ObjectId == sourceId) continue;
+
+                                var br = tr.GetObject(so.ObjectId, OpenMode.ForRead) as BlockReference;
+                                if (br == null) continue;
+
+                                string name = GetEffectiveBlockName(tr, br);
+                                if (string.Equals(name, sourceBlockName, StringComparison.OrdinalIgnoreCase))
+                                    continue;
+
+                                pickedTargetIds.Add(so.ObjectId);
+                                pickedTargetNames.Add(name);
+                                pickedTargetInfo.Add((so.ObjectId, name, br.Layer));
+                                Utils.Print($"  ✔ [{pickedTargetIds.Count}] {name}");
+                            }
+                            tr.Commit();
+                        }
+                    }
+                    usePickedList = pickedTargetIds.Count > 0;
+                }
+            }
+
+            // ═══════════════════════════════════════════════════════
+            //  Validate & xác định danh sách instance cần thay
+            // ═══════════════════════════════════════════════════════
+            var idsToReplace = new List<ObjectId>();
+            HashSet<string> namesToReplace;
+
+            if (usePickedList && pickedTargetIds.Count > 0)
+            {
+                namesToReplace = new HashSet<string>(pickedTargetNames, StringComparer.OrdinalIgnoreCase);
+
+                if (applyToAllSameName)
+                {
+                    // Chức năng cũ: tất cả instance cùng tên với các tên đã pick
+                    idsToReplace = CollectAllInstancesByNames(db, namesToReplace, sourceId);
+                    Utils.Print($"→ Áp dụng cho TẤT CẢ block cùng tên với list đã chọn ({idsToReplace.Count} instance).");
                 }
                 else
                 {
-                    Utils.Print("⏹️ Không chọn được block sẽ thay thế.");
+                    // Chỉ các instance đã pick
+                    idsToReplace = new List<ObjectId>(pickedTargetIds);
+                    Utils.Print($"→ Chỉ thay {idsToReplace.Count} block đã chọn trong list.");
                 }
             }
-
-            // ═══════════════════════════════════════════════════════
-            //  Validate
-            // ═══════════════════════════════════════════════════════
-            if (string.IsNullOrEmpty(targetBlockName))
-            {
-                Utils.Print("❌ Chưa chọn block sẽ thay thế.");
-                return;
-            }
-            if (string.Equals(targetBlockName, sourceBlockName,
-                              StringComparison.OrdinalIgnoreCase))
-            {
-                Utils.Print("❌ Block sẽ thay trùng với block cần thay thế.");
-                return;
-            }
-
-            _lastTargetBlock = targetBlockName;
-            _lastDeleteSample = deleteSample;
-            _lastPreserveAttr = preserveAttributes;
-            _lastAllSameName = applyToAllSameName;
-            _lastChangeLayer = changeLayer;
-            _lastLayerName = targetLayerName;
-            _lastKeepTargetLayer = keepTargetLayer;
-
-            Utils.Print($"🔹 Block sẽ thay thế: {targetBlockName}");
-            if (changeLayer)
-                Utils.Print($"🔹 Chế độ: Đổi sang layer '{targetLayerName}'");
-            else if (keepTargetLayer && !string.IsNullOrEmpty(pickedTargetLayer))
-                Utils.Print($"🔹 Chế độ: Giữ nguyên layer gốc của block đích '{pickedTargetLayer}'");
             else
-                Utils.Print($"🔹 Chế độ: Giữ layer của block nguồn (mặc định)");
-
-            // ═══════════════════════════════════════════════════════
-            //  Bước 4: Thu thập danh sách block cần thay
-            // ═══════════════════════════════════════════════════════
-            var idsToReplace = new List<ObjectId>();
-
-            if (applyToAllSameName)
             {
-                using (var tr = db.TransactionManager.StartTransaction())
+                if (string.IsNullOrEmpty(targetBlockName))
                 {
-                    var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-                    foreach (ObjectId btrId in bt)
-                    {
-                        var btr = (BlockTableRecord)tr.GetObject(btrId, OpenMode.ForRead);
-                        foreach (ObjectId refId in btr.GetBlockReferenceIds(true, true))
-                        {
-                            var br = tr.GetObject(refId, OpenMode.ForRead) as BlockReference;
-                            if (br != null && string.Equals(br.Name, sourceBlockName,
-                                    StringComparison.OrdinalIgnoreCase))
-                            {
-                                idsToReplace.Add(refId);
-                            }
-                        }
-                    }
-                    tr.Commit();
+                    Utils.Print("❌ Chưa chọn block đích.");
+                    return;
+                }
+                if (string.Equals(targetBlockName, sourceBlockName, StringComparison.OrdinalIgnoreCase))
+                {
+                    Utils.Print("❌ Block đích trùng tên với block nguồn.");
+                    return;
                 }
 
-                Utils.Print($"→ Áp dụng cho TẤT CẢ {idsToReplace.Count} block cùng tên.");
-            }
-            else
-            {
-                idsToReplace.Add(sampleId);
-                Utils.Print($"→ Chỉ thay đổi cho 1 block đã chọn.");
+                namesToReplace = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { targetBlockName };
+
+                if (applyToAllSameName)
+                {
+                    idsToReplace = CollectAllInstancesByNames(db, namesToReplace, sourceId);
+                    Utils.Print($"→ Áp dụng cho TẤT CẢ block tên '{targetBlockName}' ({idsToReplace.Count} instance).");
+                }
+                else
+                {
+                    idsToReplace = CollectAllInstancesByNames(db, namesToReplace, sourceId);
+                    if (idsToReplace.Count > 1)
+                        Utils.Print($"→ Không tick 'Tất cả' nhưng không pick instance → vẫn thay {idsToReplace.Count} block tên '{targetBlockName}'.");
+                    else
+                        Utils.Print($"→ Thay {idsToReplace.Count} block tên '{targetBlockName}'.");
+                }
             }
 
             if (idsToReplace.Count == 0)
             {
-                Utils.Print($"❌ Không tìm thấy block nào tên '{sourceBlockName}'.");
+                Utils.Print("❌ Không tìm thấy block đích nào để thay.");
                 return;
             }
 
+            _lastTargetBlock = targetBlockName;
+            _lastDeleteSource = deleteSource;
+            _lastPreserveAttr = preserveAttributes;
+            _lastAllSameName = applyToAllSameName;
+            _lastChangeLayer = changeLayer;
+            _lastLayerName = targetLayerName;
+            _lastKeepSourceLayer = keepSourceLayer;
+
+            Utils.Print($"🔹 Block NGUỒN: '{sourceBlockName}'  →  thay {idsToReplace.Count} block đích");
+            if (changeLayer)
+                Utils.Print($"🔹 Layer mới: '{targetLayerName}'");
+            else if (keepSourceLayer)
+                Utils.Print($"🔹 Layer mới: layer của nguồn ('{sourceLayer}')");
+            else
+                Utils.Print($"🔹 Layer mới: giữ layer của từng block đích");
+
             // ═══════════════════════════════════════════════════════
-            //  Bước 5: Thực hiện thay thế
+            //  Bước 4: Thực hiện thay thế
             // ═══════════════════════════════════════════════════════
             int success = 0;
             int failed = 0;
@@ -282,19 +371,19 @@ namespace CADAddin.Block
             using (var tr = db.TransactionManager.StartTransaction())
             {
                 var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-
-                if (!bt.Has(targetBlockName))
+                if (!bt.Has(sourceBlockName))
                 {
-                    Utils.Print($"❌ Block sẽ thay thế:  '{targetBlockName}' không tồn tại.");
+                    Utils.Print($"❌ Block nguồn '{sourceBlockName}' không tồn tại.");
                     return;
                 }
-                ObjectId targetDefId = bt[targetBlockName];
+                ObjectId sourceDefId = bt[sourceBlockName];
 
                 foreach (var id in idsToReplace)
                 {
                     try
                     {
-                        if (id.IsErased || id.IsNull) continue;
+                        if (id.IsNull || id.IsErased) continue;
+                        if (id == sourceId) continue;
 
                         var oldRef = tr.GetObject(id, OpenMode.ForWrite) as BlockReference;
                         if (oldRef == null) continue;
@@ -302,7 +391,7 @@ namespace CADAddin.Block
                         var position = oldRef.Position;
                         var rotation = oldRef.Rotation;
                         var scale = oldRef.ScaleFactors;
-                        string sourceLayer = oldRef.Layer;
+                        string oldLayer = oldRef.Layer;
                         int colorIdx = oldRef.ColorIndex;
                         string linetype = oldRef.Linetype;
                         double ltScale = oldRef.LinetypeScale;
@@ -322,21 +411,15 @@ namespace CADAddin.Block
 
                         var ownerBtr = (BlockTableRecord)tr.GetObject(oldRef.OwnerId, OpenMode.ForWrite);
 
-                        // ═══════════════════════════════════════════════
-                        //  XÁC ĐỊNH LAYER CHO BLOCK MỚI
-                        //    1. changeLayer → layer chỉ định
-                        //    2. keepTargetLayer + có layer pick → layer gốc block đích
-                        //    3. Mặc định → layer của block nguồn
-                        // ═══════════════════════════════════════════════
                         string newLayer;
                         if (changeLayer && !string.IsNullOrEmpty(targetLayerName))
                             newLayer = targetLayerName;
-                        else if (keepTargetLayer && !string.IsNullOrEmpty(pickedTargetLayer))
-                            newLayer = pickedTargetLayer;
-                        else
+                        else if (keepSourceLayer)
                             newLayer = sourceLayer;
+                        else
+                            newLayer = oldLayer;
 
-                        var newRef = new BlockReference(position, targetDefId)
+                        var newRef = new BlockReference(position, sourceDefId)
                         {
                             Rotation = rotation,
                             ScaleFactors = scale,
@@ -353,12 +436,10 @@ namespace CADAddin.Block
 
                         if (preserveAttributes && attrValues.Count > 0)
                         {
-                            var targetBtr = (BlockTableRecord)tr.GetObject(
-                                targetDefId, OpenMode.ForRead);
-
-                            if (targetBtr.HasAttributeDefinitions)
+                            var sourceBtr = (BlockTableRecord)tr.GetObject(sourceDefId, OpenMode.ForRead);
+                            if (sourceBtr.HasAttributeDefinitions)
                             {
-                                foreach (ObjectId defId in targetBtr)
+                                foreach (ObjectId defId in sourceBtr)
                                 {
                                     var attDef = tr.GetObject(defId, OpenMode.ForRead) as AttributeDefinition;
                                     if (attDef == null || attDef.Constant) continue;
@@ -368,7 +449,6 @@ namespace CADAddin.Block
                                     newAtt.SetAttributeFromBlock(attDef, newRef.BlockTransform);
                                     newAtt.TextString = attrValues[attDef.Tag];
                                     newAtt.Position = attDef.Position.TransformBy(newRef.BlockTransform);
-
                                     newRef.AttributeCollection.AppendAttribute(newAtt);
                                     tr.AddNewlyCreatedDBObject(newAtt, true);
                                 }
@@ -385,25 +465,92 @@ namespace CADAddin.Block
                     }
                 }
 
-                if (deleteSample && !sampleId.IsNull && !sampleId.IsErased)
+                if (deleteSource && !sourceId.IsNull && !sourceId.IsErased)
                 {
-                    var sref = tr.GetObject(sampleId, OpenMode.ForWrite) as BlockReference;
-                    if (sref != null) sref.Erase();
-                    Utils.Print("  (đã xóa block sẽ thay thế)");
+                    try
+                    {
+                        var sref = tr.GetObject(sourceId, OpenMode.ForWrite) as BlockReference;
+                        if (sref != null && !sref.IsErased)
+                        {
+                            sref.Erase();
+                            Utils.Print("  (đã xóa block nguồn – mẫu)");
+                        }
+                    }
+                    catch { }
                 }
 
                 tr.Commit();
             }
 
             ed.Regen();
-
-            Utils.Print($"✅ Đã thay thế {success} block '{sourceBlockName}' → '{targetBlockName}'.");
+            Utils.Print($"✅ Đã thay {success} block đích → thành '{sourceBlockName}'.");
             if (failed > 0)
             {
                 Utils.Print($"⚠ Không thể thay {failed} block:");
                 foreach (var r in failedReasons.Take(5))
                     Utils.Print($"   • {r}");
             }
+        }
+
+        private static bool PickSourceBlock(Editor ed, Database db,
+            out ObjectId sourceId, out string blockName, out string layer)
+        {
+            sourceId = ObjectId.Null;
+            blockName = null;
+            layer = null;
+
+            var peo = new PromptEntityOptions("\nChọn BLOCK NGUỒN (mẫu – sẽ không bị thay): ");
+            peo.SetRejectMessage("\nĐối tượng không phải block.");
+            peo.AddAllowedClass(typeof(BlockReference), false);
+
+            var per = ed.GetEntity(peo);
+            if (per.Status != PromptStatus.OK) return false;
+
+            sourceId = per.ObjectId;
+
+            using (var tr = db.TransactionManager.StartTransaction())
+            {
+                var br = (BlockReference)tr.GetObject(sourceId, OpenMode.ForRead);
+                blockName = GetEffectiveBlockName(tr, br);
+                layer = br.Layer;
+                tr.Commit();
+            }
+            return true;
+        }
+
+        private static string GetEffectiveBlockName(Transaction tr, BlockReference br)
+        {
+            if (br.IsDynamicBlock)
+            {
+                var btr = (BlockTableRecord)tr.GetObject(br.DynamicBlockTableRecord, OpenMode.ForRead);
+                return btr.Name;
+            }
+            return br.Name;
+        }
+
+        private static List<ObjectId> CollectAllInstancesByNames(Database db, HashSet<string> names, ObjectId sourceId)
+        {
+            var result = new List<ObjectId>();
+            using (var tr = db.TransactionManager.StartTransaction())
+            {
+                var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                foreach (ObjectId btrId in bt)
+                {
+                    var btr = (BlockTableRecord)tr.GetObject(btrId, OpenMode.ForRead);
+                    foreach (ObjectId refId in btr.GetBlockReferenceIds(true, true))
+                    {
+                        if (refId == sourceId) continue;
+                        var br = tr.GetObject(refId, OpenMode.ForRead) as BlockReference;
+                        if (br == null) continue;
+
+                        string name = GetEffectiveBlockName(tr, br);
+                        if (names.Contains(name))
+                            result.Add(refId);
+                    }
+                }
+                tr.Commit();
+            }
+            return result;
         }
 
         private static List<string> GetAllBlockNames(Database db)
@@ -444,19 +591,27 @@ namespace CADAddin.Block
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  FORM
+    //  FORM – giữ đủ chức năng cũ
     // ═══════════════════════════════════════════════════════════
     public class BlockReplaceForm : Form
     {
         private Label lblSourceName;
+        private Label lblSourceLayer;
+        private Button btnRepickSource;
+
+        private CheckBox chkUsePickedList;
+        private ListBox lstTargets;
+        private Button btnRemoveTarget;
+        private Button btnAddTargets;
+        private readonly List<(ObjectId Id, string Name, string Layer)> _targets;
+
         private TextBox txtFilter;
         private ComboBox cboTarget;
-        private Button btnPickTarget;
-        private CheckBox chkDeleteSample;
+
+        private CheckBox chkDeleteSource;
         private CheckBox chkPreserveAttr;
         private CheckBox chkAllSameName;
-
-        private CheckBox chkKeepTargetLayer;             // ← MỚI
+        private CheckBox chkKeepSourceLayer;
         private CheckBox chkChangeLayer;
         private Label lblLayerFilter;
         private TextBox txtLayerFilter;
@@ -467,98 +622,187 @@ namespace CADAddin.Block
 
         private readonly List<string> _allBlocks;
         private readonly List<string> _allLayers;
-        private readonly bool _canKeepTargetLayer;
+        private readonly int _pickedCount;
 
         public string TargetBlock => cboTarget.Text?.Trim() ?? "";
-        public bool DeleteSample => chkDeleteSample.Checked;
+        public bool DeleteSource => chkDeleteSource.Checked;
         public bool PreserveAttributes => chkPreserveAttr.Checked;
         public bool ApplyToAllSameName => chkAllSameName.Checked;
-        public bool KeepTargetLayer => chkKeepTargetLayer.Checked;
+        public bool KeepSourceLayer => chkKeepSourceLayer.Checked;
         public bool ChangeLayer => chkChangeLayer.Checked;
         public string TargetLayer => cboLayer.Text?.Trim() ?? "";
-        public bool PickTargetRequested { get; private set; } = false;
+        public bool UsePickedList => chkUsePickedList.Checked;
 
-        public BlockReplaceForm(string sourceName,
-            List<string> blocks, List<string> layers,
-            string preTarget, bool preDeleteSample,
-            bool prePreserveAttr, bool preAllSameName,
-            bool preChangeLayer, string preLayer,
-            bool preKeepTargetLayer, bool canKeepTargetLayer)
+        /// <summary>Danh sách đích còn lại sau khi user xóa bớt trên form.</summary>
+        public List<(ObjectId Id, string Name, string Layer)> RemainingTargetInfo =>
+            new List<(ObjectId, string, string)>(_targets);
+
+        public List<ObjectId> RemainingTargetIds =>
+            _targets.Select(t => t.Id).ToList();
+
+        public bool RepickSourceRequested { get; private set; } = false;
+        public bool AddTargetsRequested { get; private set; } = false;
+
+        public BlockReplaceForm(
+            string sourceName,
+            string sourceLayer,
+            List<string> blocks,
+            List<string> layers,
+            string preTarget,
+            List<(ObjectId Id, string Name, string Layer)> pickedInfo,
+            bool preDeleteSource,
+            bool prePreserveAttr,
+            bool preAllSameName,
+            bool preChangeLayer,
+            string preLayer,
+            bool preKeepSourceLayer,
+            bool usePickedList)
         {
             _allBlocks = blocks ?? new List<string>();
             _allLayers = layers ?? new List<string>();
-            _canKeepTargetLayer = canKeepTargetLayer;
+            _targets = pickedInfo != null
+                ? new List<(ObjectId, string, string)>(pickedInfo)
+                : new List<(ObjectId, string, string)>();
+            _pickedCount = _targets.Count;
 
-            this.Text = "Thay thế Block";
-            this.ClientSize = new Size(490, 455);
+            this.Text = "BLREPLACE – Thay block đích thành block nguồn";
+            this.ClientSize = new Size(520, 620);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.StartPosition = FormStartPosition.CenterScreen;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.ShowInTaskbar = false;
 
-            // ── Block nguồn ──
-            Label lblSource = new Label
+            int y = 12;
+
+            var lblSrcTitle = new Label
             {
-                Text = "Block cần thay thế:",
+                Text = "BLOCK NGUỒN (mẫu – không bị thay):",
                 Left = 20,
-                Top = 18,
-                Width = 100
+                Top = y,
+                Width = 300,
+                Font = new WinFont(this.Font, FontStyle.Bold),
+                ForeColor = Color.DarkBlue
             };
+            y += 22;
+
             lblSourceName = new Label
             {
                 Text = sourceName,
-                Left = 125,
-                Top = 18,
-                Width = 345,
-                Font = new WinFont(this.Font, FontStyle.Bold),
+                Left = 20,
+                Top = y,
+                Width = 360,
+                Font = new WinFont(this.Font.FontFamily, 11f, FontStyle.Bold),
                 ForeColor = Color.DarkRed
             };
 
-            Label lblArrow = new Label
+            btnRepickSource = new Button
             {
-                Text = "⬇  Chọn block sẽ thay thế và các lựa chọn khác:",
+                Text = "Chọn lại nguồn",
+                Left = 390,
+                Top = y - 4,
+                Width = 110,
+                Height = 28,
+                BackColor = Color.FromArgb(255, 230, 230)
+            };
+            btnRepickSource.Click += (s, e) =>
+            {
+                RepickSourceRequested = true;
+                this.DialogResult = DialogResult.Cancel;
+                this.Close();
+            };
+            y += 24;
+
+            lblSourceLayer = new Label
+            {
+                Text = $"Layer gốc: {sourceLayer}",
                 Left = 20,
-                Top = 50,
-                Width = 450,
+                Top = y,
+                Width = 360,
+                ForeColor = Color.DimGray
+            };
+            y += 28;
+
+            chkUsePickedList = new CheckBox
+            {
+                Text = _pickedCount > 0
+                    ? $"Dùng {_pickedCount} block đã pick / quét (tắt = chọn 1 tên từ list bên dưới)"
+                    : "Chưa pick block → dùng list bên dưới",
+                Left = 20,
+                Top = y,
+                Width = 480,
+                Height = 22,
+                Checked = usePickedList && _pickedCount > 0,
+                Enabled = _pickedCount > 0,
                 Font = new WinFont(this.Font, FontStyle.Bold),
-                ForeColor = Color.DarkGreen
+                ForeColor = Color.DarkOliveGreen
+            };
+            // CheckedChanged gắn sau khi mọi control đã tạo (cuối constructor)
+            y += 26;
+
+            lstTargets = new ListBox
+            {
+                Left = 20,
+                Top = y,
+                Width = 370,
+                Height = 100,
+                Font = new WinFont("Consolas", 9f),
+                SelectionMode = System.Windows.Forms.SelectionMode.MultiExtended
+            };
+            ReloadTargetList();
+
+            btnRemoveTarget = new Button
+            {
+                Text = "Xóa khỏi list",
+                Left = 400,
+                Top = y,
+                Width = 100,
+                Height = 28,
+                BackColor = Color.FromArgb(255, 220, 220)
+            };
+            btnRemoveTarget.Click += (s, e) => RemoveSelectedTargets();
+
+            btnAddTargets = new Button
+            {
+                Text = "Thêm đích",
+                Left = 400,
+                Top = y + 34,
+                Width = 100,
+                Height = 28,
+                BackColor = Color.FromArgb(220, 240, 220)
+            };
+            btnAddTargets.Click += (s, e) =>
+            {
+                AddTargetsRequested = true;
+                this.DialogResult = DialogResult.Cancel;
+                this.Close();
             };
 
-            // ── Ô lọc block ──
-            Label lblFilter = new Label
+            // Phím Delete cũng xóa
+            lstTargets.KeyDown += (s, e) =>
             {
-                Text = "Lọc:",
-                Left = 20,
-                Top = 82,
-                Width = 40
+                if (e.KeyCode == Keys.Delete)
+                {
+                    RemoveSelectedTargets();
+                    e.Handled = true;
+                }
             };
-            txtFilter = new TextBox
-            {
-                Left = 65,
-                Top = 79,
-                Width = 405
-            };
-            txtFilter.TextChanged += delegate { ApplyFilter(); };
+            y += 108;
 
-            // ── ComboBox block đích ──
-            Label lblTarget = new Label
-            {
-                Text = "Block sẽ thay thế:",
-                Left = 20,
-                Top = 115,
-                Width = 90
-            };
+            var lblFilter = new Label { Text = "Lọc:", Left = 20, Top = y + 3, Width = 40 };
+            txtFilter = new TextBox { Left = 60, Top = y, Width = 440 };
+            txtFilter.TextChanged += (s, e) => ApplyFilter();
+            y += 28;
+
+            var lblTarget = new Label { Text = "Block đích (1 tên):", Left = 20, Top = y + 3, Width = 110 };
             cboTarget = new ComboBox
             {
-                Left = 115,
-                Top = 112,
-                Width = 255,
+                Left = 130,
+                Top = y,
+                Width = 370,
                 DropDownStyle = ComboBoxStyle.DropDown
             };
-
             ReloadCombo(cboTarget, _allBlocks);
-
             if (!string.IsNullOrEmpty(preTarget))
             {
                 int idx = cboTarget.Items.IndexOf(preTarget);
@@ -567,126 +811,84 @@ namespace CADAddin.Block
             }
             else if (cboTarget.Items.Count > 0)
                 cboTarget.SelectedIndex = 0;
+            y += 32;
 
-            // ── Nút Pick ──
-            btnPickTarget = new Button
+            chkDeleteSource = new CheckBox
             {
-                Text = "Chọn từ bản vẽ",
-                Left = 375,
-                Top = 110,
-                Width = 95,
-                Height = 28,
-                BackColor = Color.FromArgb(220, 240, 220),
-                FlatStyle = FlatStyle.System
-            };
-            btnPickTarget.Click += delegate
-            {
-                PickTargetRequested = true;
-                this.DialogResult = DialogResult.Cancel;
-                this.Close();
-            };
-
-            // ── CheckBox Xóa mẫu ──
-            chkDeleteSample = new CheckBox
-            {
-                Text = "Xóa block sẽ thay thế",
+                Text = "Xóa block NGUỒN sau khi thay xong (chỉ xóa instance mẫu)",
                 Left = 20,
-                Top = 155,
-                Width = 450,
+                Top = y,
+                Width = 480,
                 Height = 22,
-                Checked = preDeleteSample,
+                Checked = preDeleteSource,
                 Font = new WinFont(this.Font, FontStyle.Bold),
                 ForeColor = Color.DarkRed
             };
+            y += 26;
 
-            // ── CheckBox giữ attribute ──
             chkPreserveAttr = new CheckBox
             {
-                Text = "Giữ giá trị ATTRIBUTE từ block cũ (nếu tên tag khớp)",
+                Text = "Giữ giá trị ATTRIBUTE từ block đích cũ (nếu tag khớp)",
                 Left = 20,
-                Top = 182,
-                Width = 450,
+                Top = y,
+                Width = 480,
                 Height = 22,
                 Checked = prePreserveAttr,
                 Font = new WinFont(this.Font, FontStyle.Bold),
                 ForeColor = Color.DarkBlue
             };
+            y += 26;
 
-            // ── CheckBox áp dụng cho tất cả ──
             chkAllSameName = new CheckBox
             {
-                Text = "Áp dụng cho TẤT CẢ block cùng tên",
+                Text = "Áp dụng cho TẤT CẢ block cùng tên với đích đã chọn",
                 Left = 20,
-                Top = 209,
-                Width = 450,
+                Top = y,
+                Width = 480,
                 Height = 22,
                 Checked = preAllSameName,
                 Font = new WinFont(this.Font, FontStyle.Bold),
                 ForeColor = Color.DarkGreen
             };
+            y += 30;
 
-            // ═══════════════════════════════════════════════════════
-            //  CheckBox "Giữ nguyên layer gốc của block đích" — MỚI
-            // ═══════════════════════════════════════════════════════
-            chkKeepTargetLayer = new CheckBox
+            chkKeepSourceLayer = new CheckBox
             {
-                Text = "Giữ nguyên layer gốc của block sẽ thay thế",
+                Text = "Dùng layer của block NGUỒN cho tất cả block mới",
                 Left = 20,
-                Top = 238,
-                Width = 450,
+                Top = y,
+                Width = 480,
                 Height = 22,
-                Checked = preKeepTargetLayer && canKeepTargetLayer,
-                Enabled = canKeepTargetLayer,
+                Checked = preKeepSourceLayer,
                 Font = new WinFont(this.Font, FontStyle.Bold),
-                ForeColor = canKeepTargetLayer ? Color.DarkOrange : Color.Gray
+                ForeColor = Color.DarkOrange
             };
+            y += 26;
 
-            // Nếu chưa pick block đích → không có layer để giữ → disable
-            if (!canKeepTargetLayer)
-            {
-                chkKeepTargetLayer.Text += "  (chưa pick block đích)";
-            }
-
-            // ── CheckBox đổi layer ──
             chkChangeLayer = new CheckBox
             {
-                Text = "Đổi layer cho block sau khi thay thế:",
+                Text = "Đổi sang layer chỉ định:",
                 Left = 20,
-                Top = 265,
-                Width = 260,
+                Top = y,
+                Width = 200,
                 Height = 22,
                 Checked = preChangeLayer,
                 Font = new WinFont(this.Font, FontStyle.Bold),
                 ForeColor = Color.Purple
             };
+            lblLayerFilter = new Label { Text = "Lọc:", Left = 230, Top = y + 2, Width = 35 };
+            txtLayerFilter = new TextBox { Left = 270, Top = y, Width = 230 };
+            txtLayerFilter.TextChanged += (s, e) => ApplyLayerFilter();
+            y += 28;
 
-            // Ô lọc layer
-            lblLayerFilter = new Label
-            {
-                Text = "Lọc:",
-                Left = 290,
-                Top = 265,
-                Width = 35
-            };
-            txtLayerFilter = new TextBox
-            {
-                Left = 325,
-                Top = 263,
-                Width = 145
-            };
-            txtLayerFilter.TextChanged += delegate { ApplyLayerFilter(); };
-
-            // ComboBox chọn layer
             cboLayer = new ComboBox
             {
                 Left = 20,
-                Top = 290,
-                Width = 450,
+                Top = y,
+                Width = 480,
                 DropDownStyle = ComboBoxStyle.DropDown
             };
-
             ReloadCombo(cboLayer, _allLayers);
-
             if (!string.IsNullOrEmpty(preLayer))
             {
                 int idx = cboLayer.Items.IndexOf(preLayer);
@@ -695,137 +897,158 @@ namespace CADAddin.Block
             }
             else if (cboLayer.Items.Count > 0)
                 cboLayer.SelectedIndex = 0;
+            y += 32;
 
-            // ═══════════════════════════════════════════════════════
-            //  ★ LOGIC LOẠI TRỪ — 2 checkbox không được tick cùng lúc
-            // ═══════════════════════════════════════════════════════
-            EventHandler onLayerModeChanged = delegate
+            EventHandler onLayerMode = (s, e) =>
             {
-                bool keepOn = chkKeepTargetLayer.Checked;
+                bool keepOn = chkKeepSourceLayer.Checked;
                 bool changeOn = chkChangeLayer.Checked;
-
-                // ── ComboBox layer + ô lọc chỉ enable khi "Đổi layer" được tick ──
-                bool layerControlsEnabled = changeOn;
-                cboLayer.Enabled = layerControlsEnabled;
-                txtLayerFilter.Enabled = layerControlsEnabled;
-                lblLayerFilter.Enabled = layerControlsEnabled;
-
-                // ── Nếu "Đổi layer" đang bật → khóa "Giữ nguyên layer" ──
-                chkKeepTargetLayer.Enabled = _canKeepTargetLayer && !changeOn;
-
-                // ── Nếu "Giữ nguyên layer" đang bật → khóa "Đổi layer" + controls ──
+                cboLayer.Enabled = changeOn;
+                txtLayerFilter.Enabled = changeOn;
+                lblLayerFilter.Enabled = changeOn;
+                chkKeepSourceLayer.Enabled = !changeOn;
                 chkChangeLayer.Enabled = !keepOn;
             };
+            chkKeepSourceLayer.CheckedChanged += onLayerMode;
+            chkChangeLayer.CheckedChanged += onLayerMode;
 
-            chkChangeLayer.CheckedChanged += onLayerModeChanged;
-            chkKeepTargetLayer.CheckedChanged += onLayerModeChanged;
-
-            // ── Hint ──
-            Label lblHint = new Label
+            var lblHint = new Label
             {
-                Text = "💡 2 tùy chọn layer loại trừ nhau: tick cái này sẽ khóa cái kia.\n" +
-                       "    Không tick ô nào = giữ layer của block nguồn (block bị thay).",
+                Text = "💡 Tick \"Dùng n block đã pick\" + \"Tất cả cùng tên\" = thay mọi instance cùng tên.\n" +
+                       "   Không tick layer nào = giữ layer của từng block đích cũ.",
                 Left = 20,
-                Top = 320,
-                Width = 450,
-                Height = 40,
+                Top = y,
+                Width = 480,
+                Height = 38,
                 ForeColor = Color.DimGray,
                 Font = new WinFont(this.Font, FontStyle.Italic)
             };
+            y += 45;
 
-            // ── Buttons ──
             btnOK = new Button
             {
-                Text = "OK",
-                Left = 285,
-                Top = 385,
-                Width = 85,
-                Height = 30
+                Text = "OK – Thực hiện",
+                Left = 280,
+                Top = y,
+                Width = 110,
+                Height = 32,
+                BackColor = Color.FromArgb(200, 255, 200)
             };
             btnCancel = new Button
             {
                 Text = "Cancel",
-                Left = 380,
-                Top = 385,
-                Width = 85,
-                Height = 30
+                Left = 400,
+                Top = y,
+                Width = 100,
+                Height = 32
             };
 
-            btnOK.Click += delegate
+            btnOK.Click += (s, e) =>
             {
-                if (string.IsNullOrEmpty(TargetBlock))
+                bool usingPicked = chkUsePickedList.Checked && _targets.Count > 0;
+                if (!usingPicked && string.IsNullOrEmpty(TargetBlock))
                 {
-                    MessageBox.Show("Vui lòng chọn 1 block sẽ thay thế.",
-                        "Thiếu thông tin",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
+                    MessageBox.Show("Vui lòng chọn 1 block đích từ list hoặc pick trong model.",
+                        "Thiếu thông tin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     this.DialogResult = DialogResult.None;
                     return;
                 }
-                if (string.Equals(TargetBlock, sourceName, StringComparison.OrdinalIgnoreCase))
+                if (!usingPicked && string.Equals(TargetBlock, sourceName, StringComparison.OrdinalIgnoreCase))
                 {
-                    MessageBox.Show("Block sẽ thay thế trùng với block cần thay.",
-                        "Lỗi",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
+                    MessageBox.Show("Block đích trùng tên với block nguồn.",
+                        "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     this.DialogResult = DialogResult.None;
                     return;
                 }
                 if (chkChangeLayer.Checked && string.IsNullOrEmpty(TargetLayer))
                 {
-                    MessageBox.Show("Vui lòng chọn 1 Layer đích.",
-                        "Thiếu thông tin",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
+                    MessageBox.Show("Vui lòng chọn Layer đích.",
+                        "Thiếu thông tin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     this.DialogResult = DialogResult.None;
                     return;
                 }
                 this.DialogResult = DialogResult.OK;
             };
-
-            btnCancel.Click += delegate
-            {
-                this.DialogResult = DialogResult.Cancel;
-            };
+            btnCancel.Click += (s, e) => this.DialogResult = DialogResult.Cancel;
 
             this.Controls.AddRange(new Control[]
             {
-                lblSource, lblSourceName,
-                lblArrow,
-                lblFilter, txtFilter,
-                lblTarget, cboTarget, btnPickTarget,
-                chkDeleteSample,
-                chkPreserveAttr,
-                chkAllSameName,
-                chkKeepTargetLayer,
-                chkChangeLayer, lblLayerFilter, txtLayerFilter,
-                cboLayer,
-                lblHint,
-                btnOK, btnCancel
+                lblSrcTitle, lblSourceName, btnRepickSource, lblSourceLayer,
+                chkUsePickedList, lstTargets, btnRemoveTarget, btnAddTargets,
+                lblFilter, txtFilter, lblTarget, cboTarget,
+                chkDeleteSource, chkPreserveAttr, chkAllSameName,
+                chkKeepSourceLayer, chkChangeLayer, lblLayerFilter, txtLayerFilter, cboLayer,
+                lblHint, btnOK, btnCancel
             });
 
             this.AcceptButton = btnOK;
             this.CancelButton = btnCancel;
 
-            this.Shown += delegate { txtFilter.Focus(); };
+            chkUsePickedList.CheckedChanged += (s, e) => UpdateTargetControls();
+            onLayerMode(null, EventArgs.Empty);
+            UpdateTargetControls();
+        }
 
-            // Chạy 1 lần để set trạng thái ban đầu đúng
-            onLayerModeChanged(null, EventArgs.Empty);
+        private void UpdateTargetControls()
+        {
+            // Null-safe: có thể được gọi trước khi toàn bộ control khởi tạo xong
+            if (chkUsePickedList == null || cboTarget == null || txtFilter == null || btnRemoveTarget == null)
+                return;
+
+            bool usePicked = chkUsePickedList.Checked && _targets.Count > 0;
+            cboTarget.Enabled = !usePicked;
+            txtFilter.Enabled = !usePicked;
+            chkUsePickedList.Enabled = _targets.Count > 0;
+            if (_targets.Count == 0)
+                chkUsePickedList.Checked = false;
+            chkUsePickedList.Text = _targets.Count > 0
+                ? $"Dùng {_targets.Count} block đã pick / quét (tắt = chọn 1 tên từ list bên dưới)"
+                : "Chưa còn block trong list → dùng list bên dưới";
+            btnRemoveTarget.Enabled = _targets.Count > 0;
+        }
+
+        private void ReloadTargetList()
+        {
+            if (lstTargets == null) return;
+
+            lstTargets.BeginUpdate();
+            lstTargets.Items.Clear();
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                var t = _targets[i];
+                lstTargets.Items.Add($"{i + 1,3}. {t.Name,-28} Layer: {t.Layer}");
+            }
+            lstTargets.EndUpdate();
+            UpdateTargetControls();
+        }
+
+        private void RemoveSelectedTargets()
+        {
+            if (lstTargets.SelectedIndices.Count == 0)
+            {
+                MessageBox.Show("Chọn 1 hoặc nhiều dòng trong list rồi bấm Xóa (hoặc phím Delete).",
+                    "Chưa chọn", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // Xóa từ cuối lên để không lệch index
+            var indices = lstTargets.SelectedIndices.Cast<int>().OrderByDescending(i => i).ToList();
+            foreach (int i in indices)
+            {
+                if (i >= 0 && i < _targets.Count)
+                    _targets.RemoveAt(i);
+            }
+            ReloadTargetList();
         }
 
         private void ApplyFilter()
         {
             string filter = txtFilter.Text?.Trim() ?? "";
             string current = cboTarget.Text?.Trim();
-
             List<string> src = string.IsNullOrEmpty(filter)
                 ? _allBlocks
-                : _allBlocks
-                    .Where(x => x.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
-                    .ToList();
-
+                : _allBlocks.Where(x => x.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             ReloadCombo(cboTarget, src);
-
             if (!string.IsNullOrEmpty(current))
                 cboTarget.Text = current;
             else if (cboTarget.Items.Count > 0)
@@ -836,15 +1059,10 @@ namespace CADAddin.Block
         {
             string filter = txtLayerFilter.Text?.Trim() ?? "";
             string current = cboLayer.Text?.Trim();
-
             List<string> src = string.IsNullOrEmpty(filter)
                 ? _allLayers
-                : _allLayers
-                    .Where(x => x.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
-                    .ToList();
-
+                : _allLayers.Where(x => x.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             ReloadCombo(cboLayer, src);
-
             if (!string.IsNullOrEmpty(current))
                 cboLayer.Text = current;
             else if (cboLayer.Items.Count > 0)
