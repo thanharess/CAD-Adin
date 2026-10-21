@@ -115,16 +115,23 @@ namespace CADAddin.Dim
         {
             RunCommand("DimTextStyle");
         }
-
-     
-
-
+            
         [RibbonDropItem("Dim Edit", "Delete Dim Auto",
             ToolTip = "Xóa DIMENSION",
-            Icon = ICON_SMALL, Order = 4)]
+            Icon = ICON_SMALL, Order = 3)]
         public static void Edit_DimDelete()
         {
             RunCommand("DimDelete");
         }
+
+        [RibbonDropItem("Dim Edit", "Delete Dim Overide",
+            ToolTip = "Xóa DIMENSION bị overide",
+            Icon = ICON_SMALL, Order = 4)]
+               public static void ClearDimOverrides()
+        {
+            RunCommand("CLEARDIMOVERRIDE");
+        }
+
+
     }
 }
