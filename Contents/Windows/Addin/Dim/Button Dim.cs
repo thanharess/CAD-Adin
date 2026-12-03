@@ -132,6 +132,12 @@ namespace CADAddin.Dim
             RunCommand("CLEARDIMOVERRIDE");
         }
 
-
+        [RibbonDropItem("Dim Edit", "Add Symbol to Dim",
+    ToolTip = "Thêm ký hiệu (Ø, R, °, ±, TYP...) vào DIM được chọn",
+    Icon = ICON_SMALL, Order = 5)]
+        public static void Edit_DIMADDSYMBOL()
+        {
+            RunCommand("DIMADDSYMBOL");
+        }
     }
 }
