@@ -1,10 +1,9 @@
-﻿using CADAddin.Common;                    // ← THÊM để gọi Utils (nếu cần)
-using CADAddin.Framework;                 // ← THÊM để dùng RibbonButton
+﻿using CADAddin.Common;
+using CADAddin.Framework;
 using Autodesk.Windows;
 using Autodesk.AutoCAD.ApplicationServices;
 
 namespace CADAddin.Khac
-
 {
     public static class Button_Khac
     {
@@ -23,7 +22,7 @@ namespace CADAddin.Khac
         // =====================================================
 
         [RibbonButton("Tool CAD", "Tools Khác", "Tính diện tích",
-            ToolTip = "Tính diện tích các đối tượng kín đã join line.",
+            ToolTip = "Tính diện tích các đối tượng kín đã join line.\nLệnh: AT",
             Size = RibbonItemSize.Standard,
             Icon = "A1.png",
             NewRow = true,
@@ -32,17 +31,6 @@ namespace CADAddin.Khac
         {
             RunCommand("AT");          // ← tên CommandMethod
         }
-
-
-
-
-
-
-
-
-
-
-
 
         // Thêm nút khác tương tự...
         // [RibbonButton(...)]

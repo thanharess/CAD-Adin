@@ -28,18 +28,18 @@ namespace CADAddin.Block
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Block Tool", "Block Info",
-            ToolTip = "Xem thông tin block",
+            ToolTip = "Xem thông tin block\nLệnh: BLCOUNT",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
             Order = 1)]
         public static void BlockInfoDD()
         {
-            RunCommand("BLCOUNT");   // bấm trực tiếp nút cha → chạy BLCOUNT
+            RunCommand("BLCOUNT");
         }
 
         [RibbonDropItem("Block Info", "Đếm block",
-            ToolTip = "Đếm số lần xuất hiện của block",
+            ToolTip = "Đếm số lần xuất hiện của block\nLệnh: BLCOUNT",
             Icon = ICON_SMALL, Order = 1)]
         public static void Info_BLCOUNT()
         {
@@ -47,7 +47,7 @@ namespace CADAddin.Block
         }
 
         [RibbonDropItem("Block Info", "Block Highlight",
-            ToolTip = "Highlight tất cả block cùng tên",
+            ToolTip = "Highlight tất cả block cùng tên\nLệnh: BLHLAYER",
             Icon = ICON_SMALL, Order = 2)]
         public static void Info_BLHLAYER()
         {
@@ -55,7 +55,7 @@ namespace CADAddin.Block
         }
 
         [RibbonDropItem("Block Info", "Change Layer Block",
-            ToolTip = "Đổi layer của block cùng tên",
+            ToolTip = "Đổi layer của block cùng tên\nLệnh: LAYERCHANGEBLOCK",
             Icon = ICON_SMALL, Order = 3)]
         public static void Info_LAYERCHANGEBLOCK()
         {
@@ -63,7 +63,7 @@ namespace CADAddin.Block
         }
 
         [RibbonDropItem("Block Info", "Block Base Point",
-            ToolTip = "Thay đổi điểm gốc của block",
+            ToolTip = "Thay đổi điểm gốc của block\nLệnh: BMBASEPOINT",
             Icon = ICON_SMALL, Order = 4)]
         public static void Info_BMBASEPOINT()
         {
@@ -75,18 +75,18 @@ namespace CADAddin.Block
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Block Tool", "Block Edit",
-            ToolTip = "Chỉnh sửa block",
+            ToolTip = "Chỉnh sửa block\nLệnh: BLRENAME",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
             Order = 2)]
         public static void BlockEditDD()
         {
-            RunCommand("BLRENAME");   // mặc định
+            RunCommand("BLRENAME");
         }
 
         [RibbonDropItem("Block Edit", "Xóa Block",
-            ToolTip = "Xóa các block có cùng tên",
+            ToolTip = "Xóa các block có cùng tên\nLệnh: BLDELETE",
             Icon = ICON_SMALL, Order = 1)]
         public static void Edit_BLDELETE()
         {
@@ -94,7 +94,7 @@ namespace CADAddin.Block
         }
 
         [RibbonDropItem("Block Edit", "Phá block",
-            ToolTip = "Phá các block trong model có cùng tên",
+            ToolTip = "Phá các block trong model có cùng tên\nLệnh: BLEXPLODE",
             Icon = ICON_SMALL, Order = 2)]
         public static void Edit_BLEXPLODE()
         {
@@ -102,7 +102,7 @@ namespace CADAddin.Block
         }
 
         [RibbonDropItem("Block Edit", "Thay tên block",
-            ToolTip = "Đổi tên block",
+            ToolTip = "Đổi tên block\nLệnh: BLRENAME",
             Icon = ICON_SMALL, Order = 3)]
         public static void Edit_BLRENAME()
         {
@@ -110,7 +110,7 @@ namespace CADAddin.Block
         }
 
         [RibbonDropItem("Block Edit", "Replace block",
-            ToolTip = "Thay thế block",
+            ToolTip = "Thay thế block\nLệnh: BLREPLACE",
             Icon = ICON_SMALL, Order = 4)]
         public static void Edit_BLREPLACE()
         {
@@ -122,27 +122,26 @@ namespace CADAddin.Block
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Block Tool", "Block Tools",
-            ToolTip = "Công cụ block khác",
+            ToolTip = "Công cụ block khác\nLệnh: BLSAVEASNEWBLOCK",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
             Order = 3)]
         public static void BlockToolsDD()
         {
-            RunCommand("BLSAVEASNEWBLOCK");   // mặc định
+            RunCommand("BLSAVEASNEWBLOCK");
         }
 
         [RibbonDropItem("Block Tools", "Save As New Block",
-            ToolTip = "Lưu block hiện tại dưới tên mới",
+            ToolTip = "Lưu block hiện tại dưới tên mới\nLệnh: BLSAVEASNEWBLOCK",
             Icon = ICON_SMALL, Order = 1)]
         public static void Tools_BLSAVEASNEWBLOCK()
         {
             RunCommand("BLSAVEASNEWBLOCK");
         }
 
-       
         [RibbonDropItem("Block Tools", "Change Units Block",
-            ToolTip = "Đổi tất cả đơn vị về mm",
+            ToolTip = "Đổi tất cả đơn vị về mm\nLệnh: BLchangeallunitmm",
             Icon = ICON_SMALL, Order = 3)]
         public static void Tools_BLchangeallunitmm()
         {

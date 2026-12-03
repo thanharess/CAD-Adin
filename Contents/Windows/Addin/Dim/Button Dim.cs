@@ -25,7 +25,7 @@ namespace CADAddin.Dim
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Dim Tool", "Dim Create",
-            ToolTip = "Tạo dim tự động",
+            ToolTip = "Tạo dim tự động\nLệnh: DIMAUTOPLATES",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
@@ -37,7 +37,7 @@ namespace CADAddin.Dim
         }
 
         [RibbonDropItem("Dim Create", "Auto Dim Polyline",
-            ToolTip = "Tự động tạo DIMLINEAR cho từng cạnh LWPOLYLINE",
+            ToolTip = "Tự động tạo DIMLINEAR cho từng cạnh LWPOLYLINE\nLệnh: DIMAUTOPLATES",
             Icon = ICON_SMALL, Order = 1)]
         public static void Create_DIMAUTOPLATES()
         {
@@ -49,7 +49,7 @@ namespace CADAddin.Dim
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Dim Tool", "Dim Scale",
-            ToolTip = "Scale giá trị dim và dimstyle",
+            ToolTip = "Scale giá trị dim và dimstyle\nLệnh: DIMSCALESYLENEW",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
@@ -61,7 +61,7 @@ namespace CADAddin.Dim
         }
 
         [RibbonDropItem("Dim Scale", "Tạo Dim Scale",
-            ToolTip = "Tạo DimStyle mới bằng cách copy từ style gốc và đổi scale",
+            ToolTip = "Tạo DimStyle mới bằng cách copy từ style gốc và đổi scale\nLệnh: DIMSCALESYLENEW",
             Icon = ICON_SMALL, Order = 1)]
         public static void Scale_DIMSCALESYLENEW()
         {
@@ -69,15 +69,15 @@ namespace CADAddin.Dim
         }
 
         [RibbonDropItem("Dim Scale", "Scale Dim Value Block",
-            ToolTip = "Scale giá trị DIM trong block",
-            Icon = ICON_SMALL   , Order = 2)]
+            ToolTip = "Scale giá trị DIM trong block\nLệnh: SCALEDIMVALUEBLOCK",
+            Icon = ICON_SMALL, Order = 2)]
         public static void Scale_SCALEDIMVALUEBLOCK()
         {
             RunCommand("SCALEDIMVALUEBLOCK");
         }
 
         [RibbonDropItem("Dim Scale", "Scale Dim Value",
-            ToolTip = "Scale giá trị các DIM được chọn",
+            ToolTip = "Scale giá trị các DIM được chọn\nLệnh: SCALEDIMVALUE",
             Icon = ICON_SMALL, Order = 3)]
         public static void Scale_SCALEDIMVALUE()
         {
@@ -89,7 +89,7 @@ namespace CADAddin.Dim
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Dim Tool", "Dim Edit",
-            ToolTip = "Chỉnh sửa và xóa dim",
+            ToolTip = "Chỉnh sửa và xóa dim\nLệnh: DIMCHANGESTYLEWRITE",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
@@ -101,7 +101,7 @@ namespace CADAddin.Dim
         }
 
         [RibbonDropItem("Dim Edit", "Change Dim Style",
-            ToolTip = "Đổi Dim Style cho các DIM được chọn",
+            ToolTip = "Đổi Dim Style cho các DIM được chọn\nLệnh: DIMCHANGESTYLEWRITE",
             Icon = ICON_SMALL, Order = 1)]
         public static void Edit_DIMCHANGESTYLEWRITE()
         {
@@ -109,32 +109,32 @@ namespace CADAddin.Dim
         }
 
         [RibbonDropItem("Dim Edit", "Dim Text Style",
-            ToolTip = "Đổi TextStyle cho các DIM được chọn",
+            ToolTip = "Đổi TextStyle cho các DIM được chọn\nLệnh: DimTextStyle",
             Icon = ICON_SMALL, Order = 2)]
         public static void Edit_DimTextStyle()
         {
             RunCommand("DimTextStyle");
         }
-            
+
         [RibbonDropItem("Dim Edit", "Delete Dim Auto",
-            ToolTip = "Xóa DIMENSION",
+            ToolTip = "Xóa DIMENSION\nLệnh: DimDelete",
             Icon = ICON_SMALL, Order = 3)]
         public static void Edit_DimDelete()
         {
             RunCommand("DimDelete");
         }
 
-        [RibbonDropItem("Dim Edit", "Delete Dim Overide",
-            ToolTip = "Xóa DIMENSION bị overide",
+        [RibbonDropItem("Dim Edit", "Clear Dim Override",
+            ToolTip = "Xóa các thuộc tính ghi đè của DIM, đưa về DimStyle gốc\nLệnh: CLEARDIMOVERRIDE",
             Icon = ICON_SMALL, Order = 4)]
-               public static void ClearDimOverrides()
+        public static void Edit_ClearDimOverride()
         {
             RunCommand("CLEARDIMOVERRIDE");
         }
 
         [RibbonDropItem("Dim Edit", "Add Symbol to Dim",
-    ToolTip = "Thêm ký hiệu (Ø, R, °, ±, TYP...) vào DIM được chọn",
-    Icon = ICON_SMALL, Order = 5)]
+            ToolTip = "Thêm ký hiệu (Ø, R, °, ±, TYP...) vào DIM được chọn\nLệnh: DIMADDSYMBOL",
+            Icon = ICON_SMALL, Order = 5)]
         public static void Edit_DIMADDSYMBOL()
         {
             RunCommand("DIMADDSYMBOL");

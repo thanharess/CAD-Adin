@@ -25,7 +25,7 @@ namespace CADAddin.Layer
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Layer Tool", "Layer Change",
-            ToolTip = "Đổi layer cho đối tượng",
+            ToolTip = "Đổi layer cho đối tượng\nLệnh: CHANGELAYER",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
@@ -37,7 +37,7 @@ namespace CADAddin.Layer
         }
 
         [RibbonDropItem("Layer Change", "Change Layer",
-            ToolTip = "Đổi layer cho đối tượng được chọn",
+            ToolTip = "Đổi layer cho đối tượng được chọn\nLệnh: CHANGELAYER",
             Icon = ICON_SMALL, Order = 1)]
         public static void Change_ChangeLayer()
         {
@@ -45,20 +45,19 @@ namespace CADAddin.Layer
         }
 
         [RibbonDropItem("Layer Change", "Đổi layer theo Linetype",
-            ToolTip = "Đổi layer cho các linetype trùng nhau",
+            ToolTip = "Đổi layer cho các linetype trùng nhau\nLệnh: LAYERCHANGEAM",
             Icon = ICON_SMALL, Order = 2)]
         public static void Change_LayerChangeAM()
         {
             RunCommand("LAYERCHANGEAM");
         }
 
-     
         // ═══════════════════════════════════════════════════════════
         // DROPDOWN 2: LAYER TOOLS — Xóa và công cụ
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Layer Tool", "Layer Tools",
-            ToolTip = "Xóa và quản lý layer",
+            ToolTip = "Xóa và quản lý layer\nLệnh: LAYERDELETE",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
@@ -70,7 +69,7 @@ namespace CADAddin.Layer
         }
 
         [RibbonDropItem("Layer Tools", "Delete Layer",
-            ToolTip = "Xóa layer khỏi bản vẽ",
+            ToolTip = "Xóa layer khỏi bản vẽ\nLệnh: LAYERDELETE",
             Icon = ICON_SMALL, Order = 1)]
         public static void Tools_LayerDelete()
         {
