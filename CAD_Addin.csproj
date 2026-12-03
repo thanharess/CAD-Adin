@@ -237,6 +237,9 @@
     <Compile Include="Contents\Windows\Addin\Draw\Code\ScaleLine.cs">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Compile>
+    <Compile Include="Contents\Windows\Addin\MC_Standard\Button_MC_Content.cs" />
+    <Compile Include="Contents\Windows\Addin\MC_Standard\Content_Frame\Replace_Size_frame - Copy.cs" />
+    <Compile Include="Contents\Windows\Addin\MC_Standard\Content_Frame\Replace_Size_frame.cs" />
     <Compile Include="Contents\Windows\Addin\Text\Button_Text.cs">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Compile>
@@ -358,6 +361,46 @@
     <EmbeddedResource Include="Contents\Windows\Addin\Dim\Code\dialog WinForms\DimSymbolPicker.resx">
       <DependentUpon>DimSymbolPicker.cs</DependentUpon>
     </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <COMReference Include="AcadmAuto">
+      <Guid>{2262E250-43F6-47CF-A181-4ABA9157D622}</Guid>
+      <VersionMajor>1</VersionMajor>
+      <VersionMinor>0</VersionMinor>
+      <Lcid>0</Lcid>
+      <WrapperTool>tlbimp</WrapperTool>
+      <Isolated>False</Isolated>
+      <EmbedInteropTypes>False</EmbedInteropTypes>
+      <Private>False</Private>
+    </COMReference>
+    <COMReference Include="AXDBLib">
+      <Guid>{39FFAA00-8623-488F-8C53-DD3B0B7A464F}</Guid>
+      <VersionMajor>1</VersionMajor>
+      <VersionMinor>0</VersionMinor>
+      <Lcid>0</Lcid>
+      <WrapperTool>tlbimp</WrapperTool>
+      <Isolated>False</Isolated>
+      <EmbedInteropTypes>False</EmbedInteropTypes>
+    </COMReference>
+    <COMReference Include="GEAuto">
+      <Guid>{BACBF6B9-051F-4CA9-A36E-D7FC69F81DA0}</Guid>
+      <VersionMajor>2</VersionMajor>
+      <VersionMinor>0</VersionMinor>
+      <Lcid>0</Lcid>
+      <WrapperTool>tlbimp</WrapperTool>
+      <Isolated>False</Isolated>
+      <EmbedInteropTypes>True</EmbedInteropTypes>
+    </COMReference>
+    <COMReference Include="SymBBAuto">
+      <Guid>{B6BE3949-2745-4C94-BAE3-1666D5C8B7C8}</Guid>
+      <VersionMajor>2</VersionMajor>
+      <VersionMinor>0</VersionMinor>
+      <Lcid>0</Lcid>
+      <WrapperTool>tlbimp</WrapperTool>
+      <Isolated>False</Isolated>
+      <EmbedInteropTypes>False</EmbedInteropTypes>
+      <Private>True</Private>
+    </COMReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <PropertyGroup>
