@@ -8,7 +8,7 @@ namespace CADAddin.Layer
     public class QuickShortcuts
     {
         // ═══════════════════════════════════════════════════════════
-        // NHÓM PHÍM TẮT ĐỔI LAYER HIỆN HÀNH (A1 - A6)
+        // NHÓM PHÍM TẮT ĐỔI LAYER HIỆN HÀNH (A1 - A7)
         // ═══════════════════════════════════════════════════════════
         [CommandMethod("A1")]
         public void SetLayerA1() => SetCurrentLayer("AM 0");
@@ -27,7 +27,8 @@ namespace CADAddin.Layer
 
         [CommandMethod("A6")]
         public void SetLayerA6() => SetCurrentLayer("AM 6");
-
+        [CommandMethod("A7")]
+        public void SetLayerA7() => SetCurrentLayer("AM VIEWS");
         /// <summary>
         /// Đặt layer hiện hành theo tên có dạng "AM x".
         /// Tự động xử lý 2 biến thể:

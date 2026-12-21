@@ -85,11 +85,11 @@ namespace CADAddin.Dim
         }
 
         // ═══════════════════════════════════════════════════════════
-        // DROPDOWN 3: Dim Edit
+        // DROPDOWN 3: Dim Edit (2 nút)
         // ═══════════════════════════════════════════════════════════
 
         [RibbonDropDown("Tool CAD", "Dim Tool", "Dim Edit",
-            ToolTip = "Chỉnh sửa và xóa dim\nLệnh: DIMCHANGESTYLEWRITE",
+            ToolTip = "Chỉnh sửa dim\nLệnh: DIMCHANGESTYLEWRITE",
             Size = RibbonItemSize.Standard,
             Icon = ICON_SMALL,
             LargeIcon = ICON_LARGE,
@@ -116,26 +116,58 @@ namespace CADAddin.Dim
             RunCommand("DimTextStyle");
         }
 
-        [RibbonDropItem("Dim Edit", "Delete Dim Auto",
-            ToolTip = "Xóa DIMENSION\nLệnh: DimDelete",
-            Icon = ICON_SMALL, Order = 3)]
-        public static void Edit_DimDelete()
-        {
-            RunCommand("DimDelete");
-        }
+        // ═══════════════════════════════════════════════════════════
+        // DROPDOWN 4: Dim Extra (2 nút)
+        // ═══════════════════════════════════════════════════════════
 
-        [RibbonDropItem("Dim Edit", "Clear Dim Override",
-            ToolTip = "Xóa các thuộc tính ghi đè của DIM, đưa về DimStyle gốc\nLệnh: CLEARDIMOVERRIDE",
-            Icon = ICON_SMALL, Order = 4)]
-        public static void Edit_ClearDimOverride()
+        [RibbonDropDown("Tool CAD", "Dim Tool", "Dim Extra",
+            ToolTip = "Tiện ích bổ sung và xóa DIM\nLệnh: CLEARDIMOVERRIDE",
+            Size = RibbonItemSize.Standard,
+            Icon = ICON_SMALL,
+            LargeIcon = ICON_LARGE,
+            RowsPerColumn = 3,
+            Order = 4)]
+        public static void DimExtraDD()
         {
             RunCommand("CLEARDIMOVERRIDE");
         }
 
-        [RibbonDropItem("Dim Edit", "Add Symbol to Dim",
+        [RibbonDropItem("Dim Extra", "Clear Dim Override",
+            ToolTip = "Xóa các thuộc tính ghi đè của DIM, đưa về DimStyle gốc\nLệnh: CLEARDIMOVERRIDE",
+            Icon = ICON_SMALL, Order = 1)]
+        public static void Extra_ClearDimOverride()
+        {
+            RunCommand("CLEARDIMOVERRIDE");
+        }
+
+        [RibbonDropItem("Dim Extra", "Delete Dim Auto",
+            ToolTip = "Xóa DIMENSION\nLệnh: DimDelete",
+            Icon = ICON_SMALL, Order = 2)]
+        public static void Extra_DimDelete()
+        {
+            RunCommand("DimDelete");
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // DROPDOWN 5: Dim Symbol
+        // ═══════════════════════════════════════════════════════════
+
+        [RibbonDropDown("Tool CAD", "Dim Tool", "Dim Symbol",
+            ToolTip = "Thêm ký hiệu cho DIM\nLệnh: DIMADDSYMBOL",
+            Size = RibbonItemSize.Standard,
+            Icon = ICON_SMALL,
+            LargeIcon = ICON_LARGE,
+            RowsPerColumn = 3,
+            Order = 5)]
+        public static void DimSymbolDD()
+        {
+            RunCommand("DIMADDSYMBOL");
+        }
+
+        [RibbonDropItem("Dim Symbol", "Add Symbol to Dim",
             ToolTip = "Thêm ký hiệu (Ø, R, °, ±, TYP...) vào DIM được chọn\nLệnh: DIMADDSYMBOL",
-            Icon = ICON_SMALL, Order = 5)]
-        public static void Edit_DIMADDSYMBOL()
+            Icon = ICON_SMALL, Order = 1)]
+        public static void Symbol_DIMADDSYMBOL()
         {
             RunCommand("DIMADDSYMBOL");
         }
