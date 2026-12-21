@@ -10,7 +10,6 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
 
-[assembly: CommandClass(typeof(AcadmAutoTools.StdPartDiagnostic))]
 
 namespace AcadmAutoTools
 {
