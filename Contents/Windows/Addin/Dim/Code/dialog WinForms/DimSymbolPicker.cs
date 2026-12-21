@@ -9,49 +9,40 @@ namespace CADAddin.Dim
     /// </summary>
     internal class DimSymbolPicker : Form
     {
-        public string Prefix { get; private set; } = "";
-        public string Suffix { get; private set; } = "";
+        public string Prefix
+        {
+            get => txtPrefix.Text;
+            set => txtPrefix.Text = value ?? "";
+        }
+
+        public string Suffix
+        {
+            get => txtSuffix.Text;
+            set => txtSuffix.Text = value ?? "";
+        }
 
         private RadioButton rbPrefix, rbSuffix, rbBoth;
         private TextBox txtPrefix, txtSuffix, txtCustom;
 
-        private void DimSymbolPicker_Load(object sender, EventArgs e)
-        {
-
-        }
-
-        private void InitializeComponent()
-        {
-            this.SuspendLayout();
-            // 
-            // DimSymbolPicker
-            // 
-            this.ClientSize = new System.Drawing.Size(284, 261);
-            this.Name = "DimSymbolPicker";
-            this.Load += new System.EventHandler(this.DimSymbolPicker_Load);
-            this.ResumeLayout(false);
-
-        }
-
         // (Label hiển thị trên nút, Mã chèn thực tế vào AutoCAD)
         private static readonly (string Label, string Code)[] Presets =
-     {
-    ("Ø",      "%%c"),
-    ("R",      "R"),
-    ("°",      "%%d"),
-    ("±",      "%%p"),
-    ("TYP",    " TYP"),
-    ("REF",    " REF"),
-    ("M",      "M"),
-    ("H7",     "H7"),
-    ("h7",     "h7"),
-    ("(2x)",   " (2x)"),
-    ("±0.1",   "%%p0.1"),
-    ("□",      "□"),
-    ("dày",    " dày"),       // ← thêm mới
-    ("dài",    " dài"),       // ← thêm mới
-    ("ĐK",     "%%c"),        // ← alias
-};
+        {
+            ("Ø",      "%%c"),
+            ("R",      "R"),
+            ("°",      "%%d"),
+            ("±",      "%%p"),
+            ("TYP",    " TYP"),
+            ("REF",    " REF"),
+            ("M",      "M"),
+            ("H7",     "H7"),
+            ("h7",     "h7"),
+            ("(2x)",   " (2x)"),
+            ("±0.1",   "%%p0.1"),
+            ("□",      "□"),
+            ("dày",    " dày"),
+            ("dài",    " dài"),
+            ("ĐK",     "%%c"),
+        };
 
         public DimSymbolPicker()
         {
@@ -128,12 +119,34 @@ namespace CADAddin.Dim
             rbBoth = new RadioButton { Text = "Cả hai", Location = new Point(258, 24), Size = new Size(100, 22) };
             gbPos.Controls.AddRange(new Control[] { rbPrefix, rbSuffix, rbBoth });
 
-            // ─── Preview prefix/suffix ──────────────────────────
+            // ─── Preview prefix/suffix + Nút X xóa nhanh ────────
             var lblP = new Label { Text = "Prefix:", Location = new Point(15, 312), Size = new Size(50, 20) };
-            txtPrefix = new TextBox { Location = new Point(70, 309), Size = new Size(335, 24) };
+            txtPrefix = new TextBox { Location = new Point(70, 309), Size = new Size(300, 24) };
+            var btnClearPrefix = new Button
+            {
+                Text = "X",
+                Location = new Point(375, 308),
+                Size = new Size(30, 25),
+            };
+            btnClearPrefix.Click += (s, e) =>
+            {
+                txtPrefix.Text = "";
+                txtPrefix.Focus();
+            };
 
             var lblS = new Label { Text = "Suffix:", Location = new Point(15, 344), Size = new Size(50, 20) };
-            txtSuffix = new TextBox { Location = new Point(70, 341), Size = new Size(335, 24) };
+            txtSuffix = new TextBox { Location = new Point(70, 341), Size = new Size(300, 24) };
+            var btnClearSuffix = new Button
+            {
+                Text = "X",
+                Location = new Point(375, 340),
+                Size = new Size(30, 25),
+            };
+            btnClearSuffix.Click += (s, e) =>
+            {
+                txtSuffix.Text = "";
+                txtSuffix.Focus();
+            };
 
             var lblHint = new Label
             {
@@ -144,28 +157,44 @@ namespace CADAddin.Dim
                 Font = new Font("Segoe UI", 8F, FontStyle.Italic),
             };
 
-            // ─── OK / Cancel ────────────────────────────────────
+            // ─── Các nút hành động ──────────────────────────────
+            var btnSelectMore = new Button
+            {
+                Text = "Chọn DIM mới",
+                Location = new Point(15, 405),
+                Size = new Size(120, 32),
+                DialogResult = DialogResult.Retry,
+            };
+
+            var btnViewHighlight = new Button
+            {
+                Text = "Xem Highlight",
+                Location = new Point(140, 405),
+                Size = new Size(105, 32),
+                DialogResult = DialogResult.Abort,
+            };
+
             var btnOK = new Button
             {
                 Text = "OK",
-                Location = new Point(230, 410),
-                Size = new Size(85, 32),
+                Location = new Point(250, 405),
+                Size = new Size(75, 32),
                 DialogResult = DialogResult.OK,
             };
             var btnCancel = new Button
             {
                 Text = "Cancel",
-                Location = new Point(320, 410),
-                Size = new Size(85, 32),
+                Location = new Point(330, 405),
+                Size = new Size(75, 32),
                 DialogResult = DialogResult.Cancel,
             };
+
+            // Chỉ kiểm tra rỗng khi bấm OK (Chọn DIM mới & Xem Highlight vẫn bấm được tự do)
             btnOK.Click += (s, e) =>
             {
-                Prefix = txtPrefix.Text ?? "";
-                Suffix = txtSuffix.Text ?? "";
                 if (string.IsNullOrEmpty(Prefix) && string.IsNullOrEmpty(Suffix))
                 {
-                    MessageBox.Show("Chưa có prefix/suffix nào.\nNhập hoặc chọn một ký hiệu.",
+                    MessageBox.Show("Chưa có prefix/suffix nào.\nNhập hoặc chọn một ký hiệu trước khi bấm OK.",
                         "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     DialogResult = DialogResult.None;
                 }
@@ -176,8 +205,9 @@ namespace CADAddin.Dim
                 gbSymbols,
                 lblCustom, txtCustom, btnFillCustom,
                 gbPos,
-                lblP, txtPrefix, lblS, txtSuffix,
-                lblHint, btnOK, btnCancel
+                lblP, txtPrefix, btnClearPrefix,
+                lblS, txtSuffix, btnClearSuffix,
+                lblHint, btnSelectMore, btnViewHighlight, btnOK, btnCancel
             });
 
             AcceptButton = btnOK;
